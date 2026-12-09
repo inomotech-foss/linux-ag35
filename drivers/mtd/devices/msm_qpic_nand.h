@@ -115,6 +115,12 @@
 #define FS_DEVICE_STS_ERR (1 << 16)
 #define FS_DEVICE_WP (1 << 23)
 
+/*
+ * Value of the status buffers until the controller writes the real status. It passes the
+ * checks above, so it has to be checked for explicitly.
+ */
+#define MSM_NAND_STATUS_UNSET 0xeeeeeeee
+
 #define MSM_NAND_BUFFER_STATUS(info)        MSM_NAND_REG(info, 0x30018)
 #define BS_UNCORRECTABLE_BIT (1 << 8)
 #define BS_CORRECTABLE_ERR_MSK 0x1F

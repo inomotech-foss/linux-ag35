@@ -542,6 +542,34 @@ static int msm_nand_sps_get_iovec(struct sps_pipe *pipe, uint32_t indx,
 }
 
 /*
+ * Completions of a pipe are counted, not matched. Check that the last completed descriptor is
+ * the last one submitted, so a pipe that got out of sync fails instead of reporting the
+ * completions of other operations as success.
+ */
+static int msm_nand_check_completion(const char *op, uint32_t pipe,
+				const struct sps_iovec *done, uint32_t expected)
+{
+	if (done->addr == expected)
+		return 0;
+	pr_err("%s: pipe %u completed descriptor 0x%x, expected 0x%x\n", op,
+		pipe, done->addr, expected);
+	return -EIO;
+}
+
+/*
+ * The flash status is written back by the last command descriptor. If it still holds its
+ * initial value, the controller didn't execute the command.
+ */
+static int msm_nand_check_status_set(const char *op, uint32_t page,
+				uint32_t status)
+{
+	if (status != MSM_NAND_STATUS_UNSET)
+		return 0;
+	pr_err("%s: flash status of page 0x%x not written back\n", op, page);
+	return -EIO;
+}
+
+/*
  * Wrapper function to prepare a single command descriptor with a single
  * SPS command element with the data that is passed to this function.
  *
@@ -647,8 +675,8 @@ static int msm_nand_flash_read_id(struct msm_nand_info *info,
 
 	dma_buffer->data[1] = EXTENDED_FETCH_ID | MSM_NAND_CMD_FETCH_ID;
 	dma_buffer->data[2] = 1;
-	dma_buffer->data[3] = 0xeeeeeeee;
-	dma_buffer->data[4] = 0xeeeeeeee;
+	dma_buffer->data[3] = MSM_NAND_STATUS_UNSET;
+	dma_buffer->data[4] = MSM_NAND_STATUS_UNSET;
 
 	cmd = dma_buffer->cmd;
 	msm_nand_prep_single_desc(cmd, MSM_NAND_ADDR0(info), WRITE,
@@ -935,7 +963,7 @@ static int msm_nand_flash_onfi_probe(struct msm_nand_info *info)
 	data.cfg.cfg0 =	MSM_NAND_CFG0_RAW_ONFI_PARAM_INFO;
 	data.cfg.cfg1 = MSM_NAND_CFG1_RAW_ONFI_PARAM_INFO;
 	data.ecc_bch_cfg = 1 << ECC_CFG_ECC_DISABLE;
-	dma_buffer->flash_status = 0xeeeeeeee;
+	dma_buffer->flash_status = MSM_NAND_STATUS_UNSET;
 
 	curr_cmd = cmd = dma_buffer->cmd;
 	msm_nand_prep_cfg_cmd_desc(info, data.cfg, &curr_cmd);
@@ -1101,6 +1129,7 @@ struct msm_nand_rw_params {
 	dma_addr_t data_dma_addr_curr;
 	dma_addr_t oob_dma_addr_curr;
 	dma_addr_t ecc_dma_addr_curr;
+	dma_addr_t last_data_addr;
 	bool read;
 };
 
@@ -1450,6 +1479,7 @@ static int msm_nand_submit_rw_data_desc(struct mtd_oob_ops *ops,
 				sps_flags |= SPS_IOVEC_FLAG_INT;
 
 			/* read only ecc bytes */
+			args->last_data_addr = args->ecc_dma_addr_curr;
 			err = sps_transfer_one(data_pipe_handle,
 					args->ecc_dma_addr_curr,
 					ecc_parity_bytes, NULL,
@@ -1464,6 +1494,7 @@ static int msm_nand_submit_rw_data_desc(struct mtd_oob_ops *ops,
 			if (curr_cw == (args->cwperpage - 1))
 				sps_flags |= SPS_IOVEC_FLAG_INT;
 
+			args->last_data_addr = args->data_dma_addr_curr;
 			err = sps_transfer_one(data_pipe_handle,
 					args->data_dma_addr_curr,
 					sectordatasize, NULL,
@@ -1486,6 +1517,7 @@ static int msm_nand_submit_rw_data_desc(struct mtd_oob_ops *ops,
 			if ((curr_cw == (args->cwperpage - 1)) && !ops->oobbuf)
 				sps_flags |= SPS_IOVEC_FLAG_INT;
 
+			args->last_data_addr = args->data_dma_addr_curr;
 			err = sps_transfer_one(data_pipe_handle,
 					args->data_dma_addr_curr,
 					sectordatasize, NULL,
@@ -1503,6 +1535,7 @@ static int msm_nand_submit_rw_data_desc(struct mtd_oob_ops *ops,
 			if (!args->read)
 				sps_flags |= SPS_IOVEC_FLAG_EOT;
 			sps_flags |= SPS_IOVEC_FLAG_INT;
+			args->last_data_addr = args->oob_dma_addr_curr;
 			err = sps_transfer_one(data_pipe_handle,
 					args->oob_dma_addr_curr,
 					sectoroobsize, NULL,
@@ -1624,8 +1657,8 @@ static int msm_nand_is_erased_page(struct mtd_info *mtd, loff_t from,
 	for (n = rw_params->start_sector; n < cwperpage; n++) {
 		struct sps_command_element *curr_ce, *start_ce;
 
-		dma_buffer->result[n].flash_status = 0xeeeeeeee;
-		dma_buffer->result[n].buffer_status = 0xeeeeeeee;
+		dma_buffer->result[n].flash_status = MSM_NAND_STATUS_UNSET;
+		dma_buffer->result[n].buffer_status = MSM_NAND_STATUS_UNSET;
 		dma_buffer->result[n].erased_cw_status = 0xeeeeee00;
 
 		msm_nand_prep_rw_cmd_desc(&raw_ops, rw_params, &data, info,
@@ -1713,6 +1746,10 @@ static int msm_nand_is_erased_page(struct mtd_info *mtd, loff_t from,
 				(info->sps.cmd_pipe.index), err);
 		goto put_dev;
 	}
+	err = msm_nand_check_completion("is_erased_page", info->sps.cmd_pipe.index,
+			&iovec_temp, dma_buffer->xfer.iovec[dma_buffer->xfer.iovec_count - 1].addr);
+	if (err)
+		goto put_dev;
 	err = msm_nand_sps_get_iovec(info->sps.data_prod.handle,
 			info->sps.data_prod.index, submitted_num_desc,
 			&iovec_temp);
@@ -1721,6 +1758,10 @@ static int msm_nand_is_erased_page(struct mtd_info *mtd, loff_t from,
 				(info->sps.data_prod.index), err);
 		goto put_dev;
 	}
+	err = msm_nand_check_completion("is_erased_page", info->sps.data_prod.index,
+			&iovec_temp, rw_params->last_data_addr);
+	if (err)
+		goto put_dev;
 
 	err = msm_nand_put_device(chip->dev);
 	mutex_unlock(&info->lock);
@@ -1856,8 +1897,8 @@ static int msm_nand_read_oob(struct mtd_info *mtd, loff_t from,
 		for (n = rw_params.start_sector; n < cwperpage; n++) {
 			struct sps_command_element *curr_ce, *start_ce;
 
-			dma_buffer->result[n].flash_status = 0xeeeeeeee;
-			dma_buffer->result[n].buffer_status = 0xeeeeeeee;
+			dma_buffer->result[n].flash_status = MSM_NAND_STATUS_UNSET;
+			dma_buffer->result[n].buffer_status = MSM_NAND_STATUS_UNSET;
 			dma_buffer->result[n].erased_cw_status = 0xeeeeee00;
 
 			msm_nand_prep_rw_cmd_desc(ops, &rw_params, &data, info,
@@ -1953,6 +1994,10 @@ static int msm_nand_read_oob(struct mtd_info *mtd, loff_t from,
 					(info->sps.cmd_pipe.index), err);
 			goto put_dev;
 		}
+		err = msm_nand_check_completion("read", info->sps.cmd_pipe.index,
+				&iovec_temp, dma_buffer->xfer.iovec[dma_buffer->xfer.iovec_count - 1].addr);
+		if (err)
+			goto put_dev;
 		err = msm_nand_sps_get_iovec(info->sps.data_prod.handle,
 				info->sps.data_prod.index, submitted_num_desc,
 				&iovec_temp);
@@ -1961,6 +2006,10 @@ static int msm_nand_read_oob(struct mtd_info *mtd, loff_t from,
 					(info->sps.data_prod.index), err);
 			goto put_dev;
 		}
+		err = msm_nand_check_completion("read", info->sps.data_prod.index,
+				&iovec_temp, rw_params.last_data_addr);
+		if (err)
+			goto put_dev;
 
 		err = msm_nand_put_device(chip->dev);
 		del_timer_sync(&timer);
@@ -1968,6 +2017,12 @@ static int msm_nand_read_oob(struct mtd_info *mtd, loff_t from,
 		if (err)
 			goto free_dma;
 		/* Check for flash status errors */
+		for (n = rw_params.start_sector; n < cwperpage; n++) {
+			err = msm_nand_check_status_set("read", rw_params.page,
+					dma_buffer->result[n].flash_status);
+			if (err)
+				goto free_dma;
+		}
 		pageerr = rawerr = 0;
 		for (n = rw_params.start_sector; n < cwperpage; n++) {
 			if (dma_buffer->result[n].flash_status & (FS_OP_ERR |
@@ -2420,7 +2475,7 @@ static int msm_nand_write_oob(struct mtd_info *mtd, loff_t to,
 		data.addr1 = (rw_params.page >> 16) & 0xff;
 
 		for (n = 0; n < cwperpage ; n++) {
-			dma_buffer->data[n].flash_status = 0xeeeeeeee;
+			dma_buffer->data[n].flash_status = MSM_NAND_STATUS_UNSET;
 
 			msm_nand_prep_rw_cmd_desc(ops, &rw_params, &data, info,
 					n, cmd_list, &cw_desc_cnt, 0);
@@ -2510,6 +2565,10 @@ static int msm_nand_write_oob(struct mtd_info *mtd, loff_t to,
 					(info->sps.cmd_pipe.index), err);
 			goto put_dev;
 		}
+		err = msm_nand_check_completion("write", info->sps.cmd_pipe.index,
+				&iovec_temp, dma_buffer->xfer.iovec[dma_buffer->xfer.iovec_count - 1].addr);
+		if (err)
+			goto put_dev;
 		err = msm_nand_sps_get_iovec(info->sps.data_cons.handle,
 				info->sps.data_cons.index, submitted_num_desc,
 				&iovec_temp);
@@ -2518,6 +2577,10 @@ static int msm_nand_write_oob(struct mtd_info *mtd, loff_t to,
 					(info->sps.data_cons.index), err);
 			goto put_dev;
 		}
+		err = msm_nand_check_completion("write", info->sps.data_cons.index,
+				&iovec_temp, rw_params.last_data_addr);
+		if (err)
+			goto put_dev;
 
 		err = msm_nand_put_device(chip->dev);
 		del_timer_sync(&timer);
@@ -2533,6 +2596,10 @@ static int msm_nand_write_oob(struct mtd_info *mtd, loff_t to,
 		/*  Check for flash status errors */
 		for (n = 0; n < cwperpage; n++) {
 			flash_sts = dma_buffer->data[n].flash_status;
+			err = msm_nand_check_status_set("write", rw_params.page,
+					flash_sts);
+			if (err)
+				goto free_dma;
 			if (flash_sts & (FS_OP_ERR | FS_MPU_ERR)) {
 				pr_err("MPU/OP err (0x%x) set\n", flash_sts);
 				err = -EIO;
@@ -2722,7 +2789,7 @@ static int msm_nand_erase(struct mtd_info *mtd, struct erase_info *instr)
 	data.cfg.cfg0 = chip->cfg0 & (~(7 << CW_PER_PAGE));
 	data.cfg.cfg1 = chip->cfg1;
 	data.exec = 1;
-	dma_buffer->flash_status = 0xeeeeeeee;
+	dma_buffer->flash_status = MSM_NAND_STATUS_UNSET;
 	data.clrfstatus = MSM_NAND_RESET_FLASH_STS;
 	data.clrrstatus = MSM_NAND_RESET_READ_STS;
 
@@ -2779,11 +2846,16 @@ static int msm_nand_erase(struct mtd_info *mtd, struct erase_info *instr)
 				(info->sps.cmd_pipe.index), err);
 		goto put_dev;
 	}
+	err = msm_nand_check_completion("erase", info->sps.cmd_pipe.index,
+			&iovec_temp, dma_buffer->xfer.iovec[dma_buffer->xfer.iovec_count - 1].addr);
+	if (err)
+		goto put_dev;
 	err = msm_nand_put_device(chip->dev);
 	if (err)
 		goto unlock_mutex;
 
 	/*  Check for flash status errors */
+	err = msm_nand_check_status_set("erase", page, dma_buffer->flash_status);
 	if (dma_buffer->flash_status & (FS_OP_ERR |
 			FS_MPU_ERR | FS_DEVICE_STS_ERR)) {
 		pr_err("MPU/OP/DEV err (0x%x) set\n", dma_buffer->flash_status);
@@ -2899,7 +2971,7 @@ static int msm_nand_block_isbad(struct mtd_info *mtd, loff_t ofs)
 	data.ecc_bch_cfg = 1 << ECC_CFG_ECC_DISABLE;
 	data.exec = 1;
 	data.read_offset = (mtd->writesize - (chip->cw_size * (cwperpage-1)));
-	dma_buffer->flash_status = 0xeeeeeeee;
+	dma_buffer->flash_status = MSM_NAND_STATUS_UNSET;
 
 	curr_cmd = cmd;
 	msm_nand_prep_cfg_cmd_desc(info, data.cfg, &curr_cmd);
@@ -2968,6 +3040,10 @@ static int msm_nand_block_isbad(struct mtd_info *mtd, loff_t ofs)
 				(info->sps.cmd_pipe.index), ret);
 		goto put_dev;
 	}
+	ret = msm_nand_check_completion("isbad", info->sps.cmd_pipe.index,
+			&iovec_temp, dma_buffer->xfer.iovec[dma_buffer->xfer.iovec_count - 1].addr);
+	if (ret)
+		goto put_dev;
 	ret = msm_nand_sps_get_iovec(info->sps.data_prod.handle,
 			info->sps.data_prod.index, submitted_num_desc,
 			&iovec_temp);
@@ -2984,6 +3060,10 @@ static int msm_nand_block_isbad(struct mtd_info *mtd, loff_t ofs)
 		goto free_dma;
 
 	/* Check for flash status errors */
+	bad_block = msm_nand_check_status_set("isbad", page,
+			dma_buffer->flash_status);
+	if (bad_block)
+		goto free_dma;
 	if (dma_buffer->flash_status & (FS_OP_ERR | FS_MPU_ERR)) {
 		pr_err("MPU/OP err set: %x\n", dma_buffer->flash_status);
 		bad_block = -EIO;
