@@ -114,9 +114,9 @@ dump:
 		  block, inode->i_ino);
 	
 #if 1 // def  QUECTEL_MODEM_BACKUP   //Ramos 20160801 add for modem file backup
-		printk("@Quectel0125 read block  set restore UBI =%d,mtd =%d\r\n", c->vi.ubi_num,ubi_get_device(c->vi.ubi_num)->mtd->index);
+		printk("@Quectel0125 read block  set restore UBI =%d,mtd =%d\r\n", c->vi.ubi_num,c->ubi->vol->ubi->mtd->index);
 // modify by [francis.huan] 20180524 ,for match mtd nub to restore
-		Quectel_Set_Partition_RestoreFlag("",ubi_get_device(c->vi.ubi_num)->mtd->index, 3);
+		Quectel_Set_Partition_RestoreFlag("",c->ubi->vol->ubi->mtd->index, 3);
 #endif
 
 	ubifs_dump_node(c, dn);
@@ -957,7 +957,7 @@ static int do_writepage(struct page *page, int len)
 
 #if 1 // def  QUECTEL_MODEM_BACKUP   //Ramos 20160801 add for modem file backup
 		printk("@Ramos read block  set restore UBI =%d,  \r\n", c->vi.ubi_num);
-		Quectel_Set_Partition_RestoreFlag("",ubi_get_device(c->vi.ubi_num)->mtd->index, 3);
+		Quectel_Set_Partition_RestoreFlag("",c->ubi->vol->ubi->mtd->index, 3);
 #endif
 
 		ubifs_ro_mode(c, err);

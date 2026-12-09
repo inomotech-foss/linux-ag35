@@ -130,7 +130,7 @@ Refer to [Issue-Depot].[IS0000275][Submitter:francis.huan,Date:2018-08-28]
 ******************************************************************************************/
 		printk("@Quectel0125 UBI Error 6661111 ubifs_check_node vi.dev_num=%d, vi.vol_id=%d\r\n",  (c)->vi.ubi_num,(c)->vi.vol_id);
 #if 1 // def  QUECTEL_MODEM_BACKUP    //Ramos 20160801 add for modem file backup
-		Quectel_Set_Partition_RestoreFlag("",ubi_get_device(c->vi.ubi_num)->mtd->index,6);
+		Quectel_Set_Partition_RestoreFlag("",c->ubi->vol->ubi->mtd->index,6);
 // modify by [francis.huan] 20180417 ,for match mtd name  to restore
 #endif
 		dump_stack();
@@ -166,7 +166,7 @@ Refer to [Issue-Depot].[IS0000275][Submitter:francis.huan,Date:2018-08-28]
 ******************************************************************************************/
 		printk("@Quectel0125 UBI Error 6661111 ubifs_check_node vi.dev_num=%d, vi.vol_id=%d\r\n",  (c)->vi.ubi_num,(c)->vi.vol_id);
 #if 1 // def  QUECTEL_MODEM_BACKUP    //Ramos 20160801 add for modem file backup
-		Quectel_Set_Partition_RestoreFlag("",ubi_get_device(c->vi.ubi_num)->mtd->index,6);
+		Quectel_Set_Partition_RestoreFlag("",c->ubi->vol->ubi->mtd->index,6);
 // modify by [francis.huan] 20180417 ,for match mtd name  to restore
 #endif
 
@@ -338,7 +338,7 @@ out:
 
 		printk("@Quectel0125 UBI Error 6661111 ubifs_check_node vi.dev_num=%d, vi.vol_id=%d\r\n",  (c)->vi.ubi_num,(c)->vi.vol_id);
 #if 1 // def  QUECTEL_MODEM_BACKUP    //Ramos 20160801 add for modem file backup
-		Quectel_Set_Partition_RestoreFlag("",ubi_get_device(c->vi.ubi_num)->mtd->index,6);
+		Quectel_Set_Partition_RestoreFlag("",c->ubi->vol->ubi->mtd->index,6);
 // modify by [francis.huan] 20180417 ,for match mtd name  to restore
 #endif
 	}
@@ -1007,7 +1007,7 @@ out:
 
 	printk("@Quectel0125 UBI Error 6662222 ubifs_read_node_wbuf vi.dev_num=%d, vi.vol_id=%dr\n",  (c)->vi.ubi_num,(c)->vi.vol_id);
 #if 1 // def  QUECTEL_MODEM_BACKUP    //Ramos 20160801 add for modem file backup
-				Quectel_Set_Partition_RestoreFlag("",ubi_get_device(c->vi.ubi_num)->mtd->index,6);
+				Quectel_Set_Partition_RestoreFlag("",c->ubi->vol->ubi->mtd->index,6);
 // modify by [francis.huan] 20180417 ,for match mtd name  to restore
 #endif	
 	return -EINVAL;
@@ -1067,9 +1067,9 @@ out:
 		   offs, ubi_is_mapped(c->ubi, lnum));
 	if (!c->probing) {
 		ubifs_dump_node(c, buf);
-	      printk("@Quectel0125 UBI Error 6663333 ubifs_read_node vi.dev_num=%d, vi.vol_id=%d,mtd=%d\r\n",  (c)->vi.ubi_num,(c)->vi.vol_id,ubi_get_device(c->vi.ubi_num)->mtd->index);
+	      printk("@Quectel0125 UBI Error 6663333 ubifs_read_node vi.dev_num=%d, vi.vol_id=%d,mtd=%d\r\n",  (c)->vi.ubi_num,(c)->vi.vol_id,c->ubi->vol->ubi->mtd->index);
 #if 1 // def  QUECTEL_MODEM_BACKUP    //Ramos 20160801 add for modem file backup	
-	Quectel_Set_Partition_RestoreFlag("",ubi_get_device(c->vi.ubi_num)->mtd->index,6);
+	Quectel_Set_Partition_RestoreFlag("",c->ubi->vol->ubi->mtd->index,6);
 // modify by [francis.huan] 20180417 ,for match mtd name  to restore
 #endif	
 	}

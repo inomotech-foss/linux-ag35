@@ -638,8 +638,15 @@ static void __init ubiblock_create_from_param(void)
 			       p->ubi_num, p->vol_id, PTR_ERR(desc));
 #if 1 // def  QUECTEL_SYSTEM_BACKUP    // Ramos add for quectel for linuxfs restore
 	{
+		struct ubi_device *ubi = ubi_get_device(p->ubi_num);
+		int mtd_num;
+
 		printk("@Quectel0125 set file restore flag here 3333 p->ubi_num=%d\r\n",p->ubi_num);
-		Quectel_Set_Partition_RestoreFlag("", ubi_get_device(p->ubi_num)->mtd->index,3);
+		if (ubi) {
+			mtd_num = ubi->mtd->index;
+			ubi_put_device(ubi);
+			Quectel_Set_Partition_RestoreFlag("", mtd_num, 3);
+		}
 	}
 #endif
 			continue;

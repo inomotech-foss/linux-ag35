@@ -363,7 +363,7 @@ corrupted:
 	}
 #if 1
       	ubifs_err(c, "@quetel  add for backup in 101010 ,scan LEB failed for corrupted\n");
-      Quectel_Set_Partition_RestoreFlag("",ubi_get_device(c->vi.ubi_num)->mtd->index,10);
+      Quectel_Set_Partition_RestoreFlag("",c->ubi->vol->ubi->mtd->index,10);
 //add by [francis],20180927,add backup check point
 #endif
 

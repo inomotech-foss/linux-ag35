@@ -376,7 +376,7 @@ out_free:
 	ubifs_err(c, "failed to recover master node");
 #if 1
         ubifs_err(c, "@quetel  add for backup in 999111 ,scan LEB failed for corrupted\n");
-      Quectel_Set_Partition_RestoreFlag("",ubi_get_device(c->vi.ubi_num)->mtd->index,9);
+      Quectel_Set_Partition_RestoreFlag("",c->ubi->vol->ubi->mtd->index,9);
 //add by [francis],20180927,add backup check point
 #endif
 
@@ -814,7 +814,7 @@ corrupted:
 	err = -EUCLEAN;
 error:
 	ubifs_err(c, "LEB %d scanning failed", lnum);
-	Quectel_Set_Partition_RestoreFlag("",ubi_get_device(c->vi.ubi_num)->mtd->index,9);
+	Quectel_Set_Partition_RestoreFlag("",c->ubi->vol->ubi->mtd->index,9);
 	ubifs_scan_destroy(sleb);
 	return ERR_PTR(err);
 }
