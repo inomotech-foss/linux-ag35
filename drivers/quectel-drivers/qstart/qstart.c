@@ -15,24 +15,15 @@
 #include <linux/qstart.h>
 #include <linux/mutex.h>
 #include <linux/proc_fs.h>
+#include <linux/of.h>
+
+#include "qstart_layout.h"
 
 #if 1 // def  QUECTEL_SYSTEM_BACKUP    // Ramos add for quectel for linuxfs restore
-
-#define QUEC_IOCTL_SYS_REV_GET_INFO 		(0x00060001)
-#define QUEC_IOCTL_SYS_REV_SET_INFO 		(0x00060002)
-
-#define QUEC_BACKUP_MAGIC1        (0x78E5D4C2)
-#define QUEC_BACKUP_MAGIC2        (0x54F7D60E)
 
 #define CEFS_FILE_MAGIC1        (0x51D24368)
 #define CEFS_FILE_MAGIC2        (0x4378AC6E)
 
-//add by francis ,20180613,add data magic for linux
-#define QUEC_DATA_MAGIC1        (0x5F3759DF)
-#define QUEC_DATA_MAGIC2        (0x43A2E930)
-
-#define  BACKUP_MTD_NUM 12
-#define  PARTITION_NAME_LEN 64
 #define QUEC_BACKUP_INFO_BLOCK_NUMS (3)  // keep with modem , bootloader aboot.c
 //"sys_rev" partiton last QUEC_BACKUP_INFO_BLOCK_NUMS block use record restore information
 
@@ -42,8 +33,6 @@
 #define QUEC_START_TIMER_TOUT    30
 
 #define BACKUP_INFO_BLOCK_NUMS (3)
-
-static DEFINE_MUTEX(sys_rev_ioctl_lock);
 
 typedef struct
 {
@@ -60,82 +49,6 @@ typedef struct
 
 typedef struct
 {
-    char ql_mtd_name[12];
-    char ql_mtd_restore_name[12];
-    uint64_t total_size;
-    uint32_t ql_mtd_nub;
-    uint32_t restore_flag;
-    uint32_t restore_times;
-    uint32_t backup_times;
-    uint32_t crash[12];
-} Ql_Mtd_Info;
-// add by [francis.huan],20180417,for partition info who need to restore or erase
-
-typedef struct
-{
-  uint32_t magic1;  
-  uint32_t magic2;
-
-//add by [francis],20180524,match for modem ,make sure cefs is ok
-  uint32_t cefs_restore_flag;
-  uint32_t cefs_restore_times;
-  uint32_t cefs_backup_times;
-  uint32_t cefs_crash[10];  
-
-    uint32_t linuxfs_restore_flag;
-    uint32_t linuxfs_restore_times;
-    uint32_t linuxfs_backup_times;
-    uint32_t linuxfs_crash[10]; 
-
-    // modem backup restore flag
-    uint32_t modem_restore_flag;
-    uint32_t modem_restore_times;
-    uint32_t modem_backup_times;
-    uint32_t modem_crash[10];  
-
-    //  recovery restore flag
-
-    // other image restore flag
-    uint32_t image_restoring_flag;
-    uint32_t reserved1;
-    uint32_t reserved2[100];
- 
-    uint32_t data_magic1;
-    uint32_t data_magic2;
-
-  Ql_Mtd_Info ql_mtd_info[BACKUP_MTD_NUM];
-} quec_backup_info_type;
-
-typedef struct
-{
-	char * partition_name[PARTITION_NAME_LEN];
-	int crash_where;
-} quec_restore_info_type;
-
-static    quec_backup_info_type Flag_msg_init={0,0,0,0,0,{0},0,0,0,{0},0,0,0,{0},0,0,{0},0,0,
-{
-#if   1  //add data partition  for restore
-    {"modem","b_modem",0,0,0,0,0,0},
-    {"b_modem","modem",0,0,0,0,0,0},
-    {"system","b_system",0,0,0,0,0,0},
-    {"b_system","system",0,0,0,0,0,0},
-    {"oemapp","b_oemapp",0,0,0,0,0,0},
-    {"b_oemapp","oemapp",0,0,0,0,0,0},
-    {"userdata","",0,0,0,0,0,0},
-    {"persist","",0,0,0,0,0,0},
-    {"quecrw","",0,0,0,0,0,0},
-    {"boot", "b_boot", 0,0,0,0,0,0},	
-    {"b_boot", "boot", 0,0,0,0,0,0},	
-#endif
-
-    }
-};
-
-
-
-
-typedef struct
-{
     uint32_t All_Restoring_flag;
     uint32_t fota_upgradedFlag; // module have upgraded fota flag 
     uint32_t reserved2;
@@ -146,7 +59,6 @@ struct qstart_device_t{
     struct miscdevice misc;
 };
 
-static struct mtd_info *mtd = NULL;
 static loff_t qfirst_goodblock_addr = 0;
 
 struct qstart_device_t *qstart_devp;
@@ -360,186 +272,50 @@ unsigned int Quectel_Is_BackupPartition_Exist(const char * sourc_partition)
 }
 
 // modify by [francis.huan],20180417,priortity partition_name > mtd_nub,then setting RestoreFlag
+u8 *qstart_read_info(struct mtd_info *mtd, loff_t *addr)
+{
+    size_t len = 0;
+    u8 *page;
+    int i;
+
+    for (i = 0; i < QUEC_BACKUP_INFO_BLOCK_NUMS; i++) {
+        *addr = mtd->size - (QUEC_BACKUP_INFO_BLOCK_NUMS - i) * mtd->erasesize;
+        if (!mtd_block_isbad(mtd, *addr))
+            break;
+    }
+
+    page = kzalloc(mtd->writesize, GFP_KERNEL);
+    if (!page)
+        return NULL;
+    mtd_read(mtd, *addr, mtd->writesize, &len, page);
+    if (len != mtd->writesize)
+        memset(page, 0, mtd->writesize);
+    return page;
+}
+
+int qstart_write_info(struct mtd_info *mtd, loff_t addr, const u8 *page)
+{
+    struct erase_info ei = { .mtd = mtd, .addr = addr, .len = mtd->erasesize };
+    size_t len = 0;
+    int err;
+
+    err = mtd_erase(mtd, &ei);
+    if (!err)
+        err = mtd_write(mtd, addr, mtd->writesize, &len, page);
+    if (!err && len != mtd->writesize)
+        err = -EIO;
+    return err;
+}
+
 unsigned int Quectel_Set_Partition_RestoreFlag(const char * partition_name,int mtd_nub, int where)
 {
-    unsigned char *onepage = NULL;
-    quec_backup_info_type Flag_msg;
-    struct erase_info ei;
-    size_t write = 0;
-    size_t readlen = 0;
-    int err,i,update_flag=0;
-    int ret = 0;
-    uint64_t tmp;
-    uint32_t blocksize=0;
-    if(where>11)
-    {
-	    printk("ERROR !!!!!!! @Quectel0125 the value of where is bigger than 11, will change the value of where to 0\r\n");
-	    where = 0;
-    }
-    //set system restore flag in sys_rev partition last 3 block
-    mtd = get_mtd_device_nm("sys_rev");
-    if(IS_ERR(mtd))
-    {
-        printk("@Quectel0125 get sys_rev mtd fail.!\r\n");
-        return 0;
-    }
-    else
-    {
-        tmp = mtd->size; // totle size .
-        blocksize =  mtd->erasesize;
-        
-        printk("@Quectel0125 :mtdsize:0x%llx, mtd->writesize =%d, mtd->erasesize:%d  \n", tmp, mtd->writesize,mtd->erasesize);
-        for(i=0; i<QUEC_BACKUP_INFO_BLOCK_NUMS; i++)
-        {
-            qfirst_goodblock_addr =tmp -(QUEC_BACKUP_INFO_BLOCK_NUMS- i) * mtd->erasesize; 
-            if(!mtd_block_isbad(mtd,qfirst_goodblock_addr)) 
-                break;
-        }
+    if (of_machine_is_compatible("quectel,ag35eva"))
+        return quectel_r05_set_restore_flag(partition_name, mtd_nub, where);
+    if (of_machine_is_compatible("quectel,ag35evd"))
+        return quectel_r08_set_restore_flag(partition_name, mtd_nub, where);
 
-        onepage = kmalloc(mtd->writesize, GFP_KERNEL);
-        if(NULL == onepage)
-        {
-            printk("@Quectel0125 memory is not enough to onepage\n");
-            return ret;
-        }
-        
-        printk("@Quectel0125 qfirst_goodblock_addr=0x%llx \n", qfirst_goodblock_addr);
-        memset(onepage, 0x00, mtd->writesize);
-        mtd_read(mtd, qfirst_goodblock_addr, mtd->writesize, &readlen ,onepage);
-        if(readlen != mtd->writesize )
-        {
-            printk("@Quectel0125 read Flag Failed!!\r\n\r\n");
-        }
-
-
-        memcpy((void *)&Flag_msg,(void *)onepage,sizeof(Flag_msg));
-        printk("@Quectel0125 set partition(%s) restore,print magic1=0x%x,magic2=0x%x,flag_size[%d]\r\n", partition_name,Flag_msg.magic1,Flag_msg.magic2,sizeof(Flag_msg));
-        if(QUEC_BACKUP_MAGIC1 != Flag_msg.magic1 || QUEC_BACKUP_MAGIC2 != Flag_msg.magic2)
-        {
-            //first time write to 
-            memset((void *)&Flag_msg,0x00,sizeof(Flag_msg));
-        }
-        
-        if( 0xAA55 == Flag_msg.linuxfs_backup_times)
-        {
-            printk("@Quectel0125 AT configed    not allow  linux fs restore  linuxfs_backup_times=%d\r\n\r\n\r\n", Flag_msg.linuxfs_backup_times);
-            return 0;
-        }
-
-        int i;            
-        for ( i = 0 ;i < BACKUP_MTD_NUM;i++)
-        {
-            if(Flag_msg_init.ql_mtd_info[i].ql_mtd_name[0] != 0)
-            {
-                if(!IS_ERR(get_mtd_device_nm(Flag_msg_init.ql_mtd_info[i].ql_mtd_name))){
-                    Flag_msg_init.ql_mtd_info[i].ql_mtd_nub=get_mtd_device_nm(Flag_msg_init.ql_mtd_info[i].ql_mtd_name)->index;
-                    Flag_msg_init.ql_mtd_info[i].total_size=get_mtd_device_nm(Flag_msg_init.ql_mtd_info[i].ql_mtd_name)->size;
-                }
-                // get mtd nub for src partition
-                //if(strcmp(Flag_msg.ql_mtd_info[i].ql_mtd_name,Flag_msg_init.ql_mtd_info[i].ql_mtd_name))
-                if(true) //always get mtd info , will error if partition update 
-                {
-                    strcpy(Flag_msg.ql_mtd_info[i].ql_mtd_name,Flag_msg_init.ql_mtd_info[i].ql_mtd_name);
-                    strcpy(Flag_msg.ql_mtd_info[i].ql_mtd_restore_name,Flag_msg_init.ql_mtd_info[i].ql_mtd_restore_name);
-                    Flag_msg.ql_mtd_info[i].ql_mtd_nub =  Flag_msg_init.ql_mtd_info[i].ql_mtd_nub;
-                    Flag_msg.ql_mtd_info[i].total_size =  Flag_msg_init.ql_mtd_info[i].total_size;                    
-                }
-            }else {    
-                strcpy(Flag_msg.ql_mtd_info[i].ql_mtd_name,"");
-            }
-        }
-        Flag_msg.magic1 =  QUEC_BACKUP_MAGIC1;
-        Flag_msg.magic2 =  QUEC_BACKUP_MAGIC2;
-              Flag_msg.data_magic1 =  QUEC_DATA_MAGIC1;
-              Flag_msg.data_magic2 =  QUEC_DATA_MAGIC2;    
-        if(!strcmp(partition_name,"efs2"))
-        {
-            Flag_msg.cefs_restore_flag = 0x10;
-            update_flag = 1;//Ramos.zhang-20190114 resolve efs partition not restore when  modem fatal error 4 times
-        }
-
-        printk("@Quectel0125 check need restore partition mtd_nub=%d\n",mtd_nub );
-        for ( i = 0 ;i < BACKUP_MTD_NUM;i++)
-        {
-            if(Flag_msg.ql_mtd_info[i].ql_mtd_name[0] != 0)
-            {
-                //printk("@Quectel0125 mtd_name[%s]\n",Flag_msg.ql_mtd_info[i].ql_mtd_name );
-                if( partition_name[0] == 0 )
-                {
-                    if(Flag_msg.ql_mtd_info[i].ql_mtd_nub == mtd_nub)
-                    {
-                        if(!Quectel_Is_Partition_Exist(Flag_msg.ql_mtd_info[i].ql_mtd_name))
-                        {
-                            printk("111 the [%s] parition no exist !!!\n",Flag_msg.ql_mtd_info[i].ql_mtd_name);
-                            return 0;
-                        }
-                        if(0 /*!Quectel_Is_BackupPartition_Exist(Flag_msg.ql_mtd_info[i].ql_mtd_restore_name)*/)// not need, cause not backupPartiiton (eg:usr_data)  catn't erase when system carshed
-                        {
-                            printk("111 the backup  [%s] parition no exist !!!\n",Flag_msg.ql_mtd_info[i].ql_mtd_restore_name);
-                            return 0;
-                        }
-                        Flag_msg.ql_mtd_info[i].restore_flag = 1;
-                        Flag_msg.ql_mtd_info[i].crash[where] +=1;
-                        update_flag = 1;
-                        printk("@Qeuctel_0125  mtd=%d  set Restore in where=%d\n", mtd_nub, where);
-                    }
-                }else
-                {
-                    if(!strcmp(Flag_msg.ql_mtd_info[i].ql_mtd_name,partition_name))
-                    {
-                        if(!Quectel_Is_Partition_Exist(Flag_msg.ql_mtd_info[i].ql_mtd_name))
-                        {
-                            printk("222 the [%s] parition no exist !!!\n",Flag_msg.ql_mtd_info[i].ql_mtd_name);
-                            return 0;
-                        }    
-                        if(0/*!Quectel_Is_BackupPartition_Exist(Flag_msg.ql_mtd_info[i].ql_mtd_restore_name)*/)// not need, cause not backupPartiiton (eg:usr_data)  catn't erase when system carshed
-                        {
-                            printk("222 the backup  [%s] parition no exist !!!\n",Flag_msg.ql_mtd_info[i].ql_mtd_restore_name);
-                            return 0;
-                        }
-                        Flag_msg.ql_mtd_info[i].restore_flag = 1;
-                        Flag_msg.ql_mtd_info[i].crash[where] +=1;
-                        update_flag = 1;
-                        printk("@Qeuctel_0125  partition[%s] set Restore in where=%d\n", partition_name, where);
-                    }
-                }
-            }    
-
-        }
-        
-    if(1 == update_flag)
-    {
-        memset(&ei, 0, sizeof(struct erase_info));
-        ei.mtd = mtd;
-        ei.addr = qfirst_goodblock_addr;
-        ei.len = mtd->erasesize;
-        err = mtd_erase(mtd, &ei); //ȲһҪд
-        
-        memcpy((void *)onepage,(void *)&Flag_msg, sizeof(Flag_msg));
-        err = mtd_write(mtd, qfirst_goodblock_addr, mtd->writesize, &write, onepage);
-        if(err || write != mtd->writesize)
-        {
-            printk("@Quectel0125 set partition(%s) Flag  failed at %#llx\n", partition_name,(long long)qfirst_goodblock_addr);
-            goto exit;
-        }
-        ret = 1;
-        machine_restart(NULL);
-    }
-/*
-        memset(onepage, 0x00, mtd->writesize);
-        mtd_read(mtd, qfirst_goodblock_addr, mtd->writesize, &readlen ,onepage);
-        printk("@Quectel0125 debug Restore flag is:%s\n",  ((struct restorflag_message *)onepage)->command);
-*/
-        
-    }    
-
-exit:
-    if(onepage != NULL)
-    {
-        kfree(onepage);
-        onepage = NULL;
-    }
-    return ret;
+    pr_err("qstart: unknown sys_rev layout, not restoring %s\n", partition_name);
+    return 0;
 }
 
 void Quectel_Partition_Restore(const char * partition_name,int mtd_nub, int where)
@@ -548,61 +324,6 @@ void Quectel_Partition_Restore(const char * partition_name,int mtd_nub, int wher
     Quectel_Set_Partition_RestoreFlag(partition_name, mtd_nub ,where);
     return 0;
 
-}
-
-static int Quectel_Read_Backup_Info(quec_backup_info_type * backup_info)
-{
-	unsigned char *onepage = NULL;
-	int retval = 0;
-	int i = 0;
-	int readlen = 0;
-	unsigned long tmp;
-	if(NULL == backup_info) {
-		retval = -1;
-		goto end;
-	}
-	
-	mtd = get_mtd_device_nm("sys_rev");
-    	if(IS_ERR(mtd))
-    	{
-        	printk("@Quectel0125 get sys_rev mtd fail.!\r\n");
-        	retval = -1;
-		goto end;
-    	}
-	
-    	tmp = mtd->size;    
-  
-    	for(i=0; i<QUEC_BACKUP_INFO_BLOCK_NUMS; i++) {
-        	qfirst_goodblock_addr =tmp -(QUEC_BACKUP_INFO_BLOCK_NUMS- i) * mtd->erasesize; 
-        	if(!mtd_block_isbad(mtd,qfirst_goodblock_addr)) 
-			break;
-   	}
-	
-	onepage = kmalloc(mtd->writesize, GFP_KERNEL);
-    	if(NULL == onepage) {
-        	printk("@Quectel0125 memory is not enough to onepage\n");
-        	retval = -1;
-		goto end;
-    	}
-	
-    	printk("@Quectel0125 qfirst_goodblock_addr=0x%llx \n", qfirst_goodblock_addr);
-    	memset(onepage, 0x00, mtd->writesize);
-    	mtd_read(mtd, qfirst_goodblock_addr, mtd->writesize, &readlen ,onepage);
-    	if(readlen != mtd->writesize ) {
-        	printk("@Quectel0125 read Flag Failed!!\r\n\r\n");
-		retval = -1;
-		goto end;
-    	}
-	
-	memcpy((void *)backup_info,(void *)onepage,sizeof(quec_backup_info_type));
-	
-	end: 
-		if(onepage != NULL) {
-			kfree(onepage);
-			onepage = NULL;
-		}
-		return 0;
-	
 }
 
 
@@ -683,88 +404,5 @@ module_exit(qstart_exit);
 MODULE_DESCRIPTION("QUECTEL Start Driver");
 MODULE_LICENSE("GPL v2");
 
-static int sys_rev_open(struct inode *inode, struct file *file)
-{
-	return 0;
-}
-
-static int sys_rev_release(struct inode *inode, struct file *file)
-{
-	return 0;
-}
-
-static long sys_rev_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
-{
-	int error = 0;
-	bool ret = 0;
-	int iter = 0;
-	quec_backup_info_type backup_info ;
-	quec_restore_info_type restore_info;
-	mutex_lock(&sys_rev_ioctl_lock);
-	
-	memset(&backup_info, 0x00, sizeof(quec_backup_info_type));
-	memset(&restore_info, 0x00, sizeof(quec_restore_info_type));
-
-	switch (cmd) {
-	case QUEC_IOCTL_SYS_REV_GET_INFO:	
-		ret = Quectel_Read_Backup_Info((quec_backup_info_type*)&backup_info);
-		if (ret == 0) {
-			if (copy_to_user((void __user *)arg, &backup_info, sizeof(quec_backup_info_type))) {
-				error = -1;
-			}
-		} else {
-			error = -1;
-		}
-
-		break;
-
-	case QUEC_IOCTL_SYS_REV_SET_INFO:
-		if (copy_from_user(&restore_info, (quec_restore_info_type __user *) arg,
-				 sizeof(quec_restore_info_type))) {
-			error = -1;
-			break;
-		}
-		if(!strcmp(restore_info.partition_name,"efs2")) {
-			Quectel_Partition_Restore(restore_info.partition_name,-1,restore_info.crash_where);
-			error = 0;
-			break;
-		}
-		
-		while(iter<BACKUP_MTD_NUM)
-		{
-			if(!strcmp(Flag_msg_init.ql_mtd_info[iter].ql_mtd_name,restore_info.partition_name)){
-				Quectel_Partition_Restore(restore_info.partition_name,-1,restore_info.crash_where);
-				error = 0;
-				break;
-			}
-			iter ++;
-		}
-
-		error = -1;
-		break;
-	default:
-		error = -1;
-	}
-
-out:
-	mutex_unlock(&sys_rev_ioctl_lock);
-	return error;
-}
-
-static const struct file_operations sys_rev_fops = {
-	.owner = THIS_MODULE,
-	.open = sys_rev_open,
-	.unlocked_ioctl = sys_rev_ioctl,
-	.llseek = NULL,
-	.release = sys_rev_release,
-};
-
-static int __init quec_sys_rev_proc_init(void)
-{
-	proc_create("quec_sys_rev", 0, NULL, &sys_rev_fops);
-	return 0;
-}
-
-__initcall(quec_sys_rev_proc_init);
 
 #endif
