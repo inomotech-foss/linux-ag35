@@ -26,6 +26,10 @@
 	};
 
 	soc {
+		sound {
+			status = "disabled";
+		};
+
 		qcom,ntn_hsic {
 			/delete-property/ ntn-timestamp-valid-window;
 			/delete-property/ ntn-timestamp-valid-window-disable;
@@ -259,4 +263,20 @@
 	asm330@6b {
 		status = "disabled";
 	};
+};
+
+&max9867_codec {
+	status = "disabled";
+};
+
+&rt5616_codec {
+	status = "disabled";
+};
+
+&nau8810_codec {
+	status = "disabled";
+};
+
+&tlv320aic3x_codec {
+	status = "disabled";
 };

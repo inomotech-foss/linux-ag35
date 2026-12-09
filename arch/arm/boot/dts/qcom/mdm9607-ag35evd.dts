@@ -20,6 +20,10 @@
 	qcom,board-id = <8 0>;
 
 	soc {
+		sound {
+			status = "disabled";
+		};
+
 		qcom,ntn_hsic {
 			ntn-timestamp-valid-window = <4>;
 			ntn-timestamp-valid-window-disable = <1>;
@@ -168,4 +172,20 @@
 	config {
 		pins = "gpio20", "gpio21", "gpio22", "gpio23";
 	};
+};
+
+&max9867_codec {
+	status = "disabled";
+};
+
+&rt5616_codec {
+	status = "disabled";
+};
+
+&nau8810_codec {
+	status = "disabled";
+};
+
+&tlv320aic3x_codec {
+	status = "disabled";
 };
