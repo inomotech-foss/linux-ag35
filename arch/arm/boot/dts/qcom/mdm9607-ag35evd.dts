@@ -1,0 +1,171 @@
+/*
+ * Quectel AG35 with the EVD firmware (R08).
+ *
+ * The memory map, TZ apps, voltage levels and thermal limits have to match
+ * the modem, TZ and RPM images of this firmware.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ */
+
+/dts-v1/;
+
+#include "mdm9607-mtp.dtsi"
+
+/ {
+	model = "Quectel AG35 EVD";
+	compatible = "quectel,ag35evd", "qcom,mdm9607-mtp", "qcom,mdm9607",
+		     "qcom,mtp";
+	qcom,board-id = <8 0>;
+
+	soc {
+		qcom,ntn_hsic {
+			ntn-timestamp-valid-window = <4>;
+			ntn-timestamp-valid-window-disable = <1>;
+		};
+
+		qcom,msm-thermal {
+			qcom,mx-restriction-sensor_id = <0>;
+			qcom,vdd-restriction-sensor-id = <0>;
+			qcom,vdd-restriction-temp = <10>;
+			qcom,vdd-restriction-temp-hysteresis = <15>;
+
+			qcom,vdd-dig-rstr {
+				qcom,levels = <RPM_SMD_REGULATOR_LEVEL_TURBO_NO_CPR
+						RPM_SMD_REGULATOR_LEVEL_BINNING
+						RPM_SMD_REGULATOR_LEVEL_BINNING>;
+			};
+		};
+	};
+};
+
+&modem_adsp_mem {
+	reg = <0x82c00000 0x5000000>;
+};
+
+&cnss_debug_mem {
+	reg = <0x82a00000 0x200000>;
+};
+
+&cnss_sdio {
+	reg = <0x82a00000 0x200000>;
+};
+
+&qseecom_mem {
+	status = "ok";
+};
+
+&qcom_seecom {
+	reg = <0x88000000 0x500000>;
+	status = "ok";
+	qcom,support-bus-scaling;
+	qcom,qsee-reentrancy-support = <2>;
+};
+
+&qcom_smcinvoke {
+	status = "ok";
+};
+
+&qcom_tzlog {
+	status = "ok";
+};
+
+&mdm9607_s3_level {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO_NO_CPR>;
+};
+
+&mdm9607_s3_level_ao {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO_NO_CPR>;
+};
+
+&mdm9607_s3_floor_level {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO_NO_CPR>;
+};
+
+&mdm9607_s3_level_so {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO_NO_CPR>;
+};
+
+&mdm9607_l12_level {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO_NO_CPR>;
+};
+
+&mdm9607_l12_level_ao {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO_NO_CPR>;
+};
+
+&mdm9607_l12_floor_level {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO_NO_CPR>;
+};
+
+&mdm9607_l12_level_so {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO_NO_CPR>;
+};
+
+&apc_vreg_corner {
+	qcom,vdd-mx-vmax = <RPM_SMD_REGULATOR_LEVEL_TURBO_NO_CPR>;
+};
+
+&sdcard_ext_vreg {
+	/delete-property/ gpio;
+};
+
+&pm8019_gpios {
+	gpio@c300 {
+		qcom,mode = <0>;
+		qcom,output-type = <1>;
+		qcom,vin-sel = <2>;
+	};
+
+	gpio@c500 {
+		qcom,mode = <0>;
+		qcom,src-sel = <0>;
+	};
+};
+
+&pm8019_vadc {
+	chan@34 {
+		qcom,hw-settle-time = <1>;
+	};
+};
+
+&sdc1_wlan_gpio_active {
+	mux {
+		pins = "gpio38";
+	};
+
+	config {
+		pins = "gpio38";
+	};
+};
+
+&sdc1_wlan_gpio_sleep {
+	mux {
+		pins = "gpio38";
+	};
+
+	config {
+		pins = "gpio38";
+	};
+};
+
+&blsp1_uart6_active {
+	mux {
+		pins = "gpio20", "gpio21", "gpio22", "gpio23";
+	};
+
+	config {
+		pins = "gpio20", "gpio21", "gpio22", "gpio23";
+	};
+};
+
+&blsp1_uart6_sleep {
+	mux {
+		pins = "gpio20", "gpio21", "gpio22", "gpio23";
+	};
+
+	config {
+		pins = "gpio20", "gpio21", "gpio22", "gpio23";
+	};
+};

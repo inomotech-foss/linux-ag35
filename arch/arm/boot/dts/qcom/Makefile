@@ -277,6 +277,8 @@ dtb-$(CONFIG_ARCH_SDM450) += sdm450-rcm.dtb \
 	sda450-mtp.dtb
 
 dtb-$(CONFIG_ARCH_MDM9607) += mdm9607-rumi.dtb \
+	mdm9607-ag35eva.dtb \
+	mdm9607-ag35evd.dtb \
 	mdm9607-cdp.dtb \
 	mdm9607-mtp.dtb \
 	mdm9607-rcm.dtb \

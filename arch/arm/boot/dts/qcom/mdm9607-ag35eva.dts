@@ -1,0 +1,262 @@
+/*
+ * Quectel AG35 with the EVA firmware (R05).
+ *
+ * The memory map, TZ apps, voltage levels and thermal limits have to match
+ * the modem, TZ and RPM images of this firmware.
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 2 and
+ * only version 2 as published by the Free Software Foundation.
+ */
+
+/dts-v1/;
+
+#include "mdm9607-mtp.dtsi"
+
+/ {
+	model = "Quectel AG35 EVA";
+	compatible = "quectel,ag35eva", "qcom,mdm9607-mtp", "qcom,mdm9607",
+		     "qcom,mtp";
+	qcom,board-id = <8 0>;
+
+	aliases {
+		uart0 = &blsp1_uart3;
+		uart1 = &blsp1_uart5_hs;
+		/delete-property/ smd10;
+	};
+
+	soc {
+		qcom,ntn_hsic {
+			/delete-property/ ntn-timestamp-valid-window;
+			/delete-property/ ntn-timestamp-valid-window-disable;
+		};
+
+		qcom,msm-thermal {
+			/delete-property/ qcom,mx-restriction-sensor_id;
+			/delete-property/ qcom,vdd-restriction-sensor-id;
+			qcom,vdd-restriction-temp = <5>;
+			qcom,vdd-restriction-temp-hysteresis = <10>;
+
+			qcom,vdd-dig-rstr {
+				qcom,levels = <RPM_SMD_REGULATOR_LEVEL_NOM_PLUS
+						RPM_SMD_REGULATOR_LEVEL_TURBO
+						RPM_SMD_REGULATOR_LEVEL_TURBO>;
+			};
+		};
+
+		quec,quectel-power-manager {
+			compatible = "quec,quectel-power-manager";
+		};
+	};
+};
+
+&modem_adsp_mem {
+	reg = <0x82700000 0x5300000>;
+};
+
+&cnss_debug_mem {
+	reg = <0x87a00000 0x200000>;
+};
+
+&cnss_sdio {
+	reg = <0x87a00000 0x200000>;
+};
+
+&tz_apps_mem {
+	status = "disabled";
+};
+
+&qseecom_mem {
+	status = "disabled";
+};
+
+&qcom_seecom {
+	reg = <0x87a80000 0x100000>;
+	status = "disabled";
+	/delete-property/ qcom,support-bus-scaling;
+	/delete-property/ qcom,qsee-reentrancy-support;
+};
+
+&qcom_smcinvoke {
+	status = "disabled";
+};
+
+&qcom_tzlog {
+	status = "disabled";
+};
+
+&smdtty_data3 {
+	status = "disabled";
+};
+
+&mdm9607_s3_level {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO>;
+};
+
+&mdm9607_s3_level_ao {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO>;
+};
+
+&mdm9607_s3_floor_level {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO>;
+};
+
+&mdm9607_s3_level_so {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO>;
+};
+
+&mdm9607_l12_level {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO>;
+};
+
+&mdm9607_l12_level_ao {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO>;
+};
+
+&mdm9607_l12_floor_level {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO>;
+};
+
+&mdm9607_l12_level_so {
+	regulator-max-microvolt = <RPM_SMD_REGULATOR_LEVEL_TURBO>;
+};
+
+&apc_vreg_corner {
+	qcom,vdd-mx-vmax = <RPM_SMD_REGULATOR_LEVEL_TURBO>;
+};
+
+&sdcard_ext_vreg {
+	gpio = <&pm8019_gpios 4 0>;
+};
+
+&pm8019_gpios {
+	gpio@c300 {
+		qcom,mode = <1>;
+		qcom,output-type = <0>;
+		qcom,vin-sel = <0>;
+	};
+
+	gpio@c500 {
+		qcom,mode = <1>;
+		qcom,src-sel = <2>;
+	};
+};
+
+&pm8019_vadc {
+	chan@34 {
+		qcom,hw-settle-time = <2>;
+	};
+};
+
+&sdc1_wlan_gpio_active {
+	mux {
+		pins = "gpio54";
+	};
+
+	config {
+		pins = "gpio54";
+	};
+};
+
+&sdc1_wlan_gpio_sleep {
+	mux {
+		pins = "gpio54";
+	};
+
+	config {
+		pins = "gpio54";
+	};
+};
+
+&blsp1_uart6_active {
+	mux {
+		pins = "gpio20", "gpio21";
+	};
+
+	config {
+		pins = "gpio20", "gpio21";
+	};
+};
+
+&blsp1_uart6_sleep {
+	mux {
+		pins = "gpio20", "gpio21";
+	};
+
+	config {
+		pins = "gpio20", "gpio21";
+	};
+};
+
+&tlmm_pinmux {
+	sleep_ind_active: sleep_ind_active {
+		mux {
+			pins = "gpio42";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio42";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	sleep_ind_sleep: sleep_ind_sleep {
+		mux {
+			pins = "gpio42";
+			function = "gpio";
+		};
+
+		config {
+			pins = "gpio42";
+			drive-strength = <2>;
+			bias-disable;
+			output-high;
+		};
+	};
+
+	wakeup_in_default: wakeup_in_default {
+		config {
+			pins = "gpio25";
+			drive-strength = <2>;
+			bias-pull-up;
+		};
+	};
+};
+
+&i2c_4 {
+	smb358_otg_vreg: smb358-charger@57 {
+		compatible = "qcom,smb358-charger";
+		regulator-name = "smb358_otg_vreg";
+		reg = <0x57>;
+		interrupt-parent = <&spmi_bus>;
+		interrupts = <0x0 0xa1 0x0>;
+		qcom,float-voltage-mv = <4200>;
+		qcom,irq-gpio = <&pm8019_mpps 2 0>;
+		qcom,chg-vadc = <&pm8019_vadc>;
+		qcom,batt-id-vref-uv = <1800000>;
+		qcom,batt-id-rpullup-kohm = <220>;
+	};
+};
+
+&i2c_2 {
+	smi130_gyro@69 {
+		status = "disabled";
+	};
+
+	smi130_acc@19 {
+		status = "disabled";
+	};
+};
+
+&i2c_4 {
+	iam20680@69 {
+		status = "disabled";
+	};
+
+	asm330@6b {
+		status = "disabled";
+	};
+};
