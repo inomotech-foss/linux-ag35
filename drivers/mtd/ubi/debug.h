@@ -119,6 +119,17 @@ static inline int ubi_dbg_is_erase_failure(const struct ubi_device *ubi)
 	return 0;
 }
 
+/**
+ * ubi_dbg_drop_writes - if writes are reported as done without writing.
+ * @ubi: UBI device description object
+ *
+ * Emulates a flash that accepts programs without executing them.
+ */
+static inline int ubi_dbg_drop_writes(const struct ubi_device *ubi)
+{
+	return ubi->dbg.drop_writes;
+}
+
 static inline int ubi_dbg_chk_io(const struct ubi_device *ubi)
 {
 	return ubi->dbg.chk_io;

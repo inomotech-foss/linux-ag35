@@ -309,7 +309,14 @@ int ubi_io_write(struct ubi_device *ubi, const void *buf, int pnum, int offset,
 	}
 
 	addr = (loff_t)pnum * ubi->peb_size + offset;
-	err = mtd_write(ubi->mtd, addr, len, &written, buf);
+	if (ubi_dbg_drop_writes(ubi)) {
+		pr_warn_ratelimited("ubi%d: dropping write of %d bytes to PEB %d:%d\n",
+				    ubi->ubi_num, len, pnum, offset);
+		written = len;
+		err = 0;
+	} else {
+		err = mtd_write(ubi->mtd, addr, len, &written, buf);
+	}
 	if (err) {
 		ubi_err(ubi, "error %d while writing %d bytes to PEB %d:%d, written %zd bytes",
 			err, len, pnum, offset, written);
